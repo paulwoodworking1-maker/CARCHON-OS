@@ -829,3 +829,24 @@ test('catalogues et tarifs : import CSV avec nouveau fournisseur, PDF lu 10 page
   assert.match(page, /CH35/);
   assert.match(page, /Quincaillerie Test PDF/);
 });
+
+test('iPad : le meuble en 3D par fiche, pièces de l’étape mises en avant', async () => {
+  const F = require('../src/fiche3d'); const { q } = require('../src/db'); const C = require('../src/chaine');
+  assert.deepStrictEqual([...F.repsOf('A1, A2, C1–3, H1 / H2').set], ['A1', 'A2', 'C1', 'C2', 'C3', 'H1', 'H2']);
+  const pid = Number(q.run("INSERT INTO projects (name) VALUES ('Meuble 3D')").lastInsertRowid);
+  C.save(pid, { ...C.defaults(), caissons: 2, shelves: 3 });
+  const sid = Number(q.run("INSERT INTO steps (project_id, ord, title, piece, sent) VALUES (?, 1, 'Assemblage caisson 2', 'C3, C4, D3, D4', 1)", pid).lastInsertRowid);
+  const m = F.forStep(q.get('SELECT * FROM steps WHERE id = ?', sid));
+  assert.strictEqual(m.mode, 'assemble');
+  assert.strictEqual(m.hl, 4);
+  assert.ok(m.parts.find((x) => x.n === 'C3').hl && !m.parts.find((x) => x.n === 'C1').hl);
+  const lines = [{ rep: 'A', name: 'Porte', len: 1993, wid: 372, ep: 19, qty: 2 }];
+  assert.strictEqual(F.layout(lines).length, 2);
+  // Route de l'iPad (session atelier du patron).
+  const lr = await fetch(base + '/atelier/qui', { method: 'POST', redirect: 'manual', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: `id=${q.get("SELECT id FROM people WHERE role = 'patron'").id}&pin=0000` });
+  const ck = [cookie, ...lr.headers.getSetCookie().map((c) => c.split(';')[0])].join('; ');
+  const j = await (await fetch(`${base}/atelier/fiche/${sid}/3d.json`, { headers: { cookie: ck } })).json();
+  assert.strictEqual(j.hl, 4);
+  const html = await (await fetch(`${base}/atelier/fiche/${sid}`, { headers: { cookie: ck } })).text();
+  assert.match(html, /data-model="\/atelier\/fiche\/\d+\/3d\.json"/);
+});

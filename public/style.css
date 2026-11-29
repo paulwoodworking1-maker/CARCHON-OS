@@ -1025,3 +1025,9 @@ details.dz-more{margin-top:16px}details.dz-more>summary{cursor:pointer;margin:0}
 .dz-checks .box{width:18px;height:18px;border:1px solid var(--ink);display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none}
 .dz-checks li.on .box{background:var(--ink);color:#fff}
 details.auto-set{background:var(--gris);padding:10px 12px}details.auto-set>summary{cursor:pointer}
+/* iPad : le meuble en 3D en tête de fiche. */
+.v3d.ip-3d{height:52vh;min-height:320px}
+.v3d-bar .chip.on{background:var(--ink);color:#fff}
+.ip-reps{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.ip-reps .chip{min-height:26px;padding:2px 8px;font-size:12px}
+.ip-nav{display:flex;gap:22px}

@@ -6,7 +6,7 @@ import { OrbitControls } from '/static/vendor/three/examples/jsm/controls/OrbitC
 const WOOD = [0xc8a27a, 0xb08660, 0xd8b892, 0x9c7552, 0xe2c9a6, 0xa88a6a, 0xc19a6b, 0x8e6a4a];
 
 async function mount(el) {
-  const res = await fetch(el.dataset.model);
+  const res = await fetch(el.dataset.model, { credentials: 'same-origin' });
   if (!res.ok) { el.querySelector('.v3d-msg').textContent = 'Modèle 3D illisible : ' + (await res.text()); return; }
   const model = await res.json();
   const W = () => el.clientWidth, H = () => el.clientHeight;
@@ -24,20 +24,25 @@ async function mount(el) {
   root.rotation.x = -Math.PI / 2;
   scene.add(root);
   const groups = [...new Set(model.parts.map((p) => p.g || ''))];
-  const meshes = [];
+  const meshes = [], ghosts = [];
   for (const p of model.parts) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(p.p, 3));
     g.setIndex(p.i);
     g.computeVertexNormals();
-    const color = WOOD[groups.indexOf(p.g || '') % WOOD.length];
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, side: THREE.DoubleSide }));
+    // Fiche de l'atelier : les pièces de l'étape en bois, le reste en transparence.
+    const ghost = model.hl !== undefined && p.hl === false;
+    const color = ghost ? 0xd9d4cc : WOOD[groups.indexOf(p.g || '') % WOOD.length];
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, side: THREE.DoubleSide, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost }));
     m.userData = p;
-    root.add(m);
-    root.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x3a3029, transparent: true, opacity: 0.55 })));
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x3a3029, transparent: true, opacity: ghost ? 0.15 : 0.55 }));
+    root.add(m); root.add(edges);
+    if (ghost) { m.userData.ghostEdges = edges; ghosts.push(m); }
     meshes.push(m);
   }
-  const box = new THREE.Box3().setFromObject(root);
+  root.updateMatrixWorld(true);
+  const focus = meshes.filter((m) => !ghosts.includes(m));
+  const box = new THREE.Box3(); (focus.length && ghosts.length ? focus : [root]).forEach((o) => box.expandByObject(o));
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
   const radius = size.length() / 2 || 1;
   const camera = new THREE.PerspectiveCamera(35, W() / H(), radius / 100, radius * 100);
@@ -52,7 +57,7 @@ async function mount(el) {
   };
   look('iso');
   const info = el.querySelector('.v3d-info');
-  info.textContent = `${model.parts.length} pièces · ${Math.round(size.x)} × ${Math.round(size.z)} × ${Math.round(size.y)} mm (L × P × H)`;
+  info.textContent = model.hl !== undefined ? `${model.hl} pièce${model.hl > 1 ? 's' : ''} pour cette étape${model.mode === 'pieces' ? ' (posées à plat)' : ` sur ${model.parts.length}`} · ` + `${Math.round(size.x)} × ${Math.round(size.z)} × ${Math.round(size.y)} mm` : `${model.parts.length} pièces · ${Math.round(size.x)} × ${Math.round(size.z)} × ${Math.round(size.y)} mm (L × P × H)`;
   // Clic sur une pièce : nom, ensemble, cotes.
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   let picked = null;
@@ -70,6 +75,11 @@ async function mount(el) {
     }
   });
   el.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => look(b.dataset.view)));
+  // « Pièces de l'étape » : masque ou montre le reste du meuble.
+  const only = el.querySelector('[data-only]');
+  if (only && !ghosts.length) only.remove();
+  if (only) { let on = false; const set = () => { ghosts.forEach((m) => { m.visible = !on; m.userData.ghostEdges.visible = !on; }); only.classList.toggle('on', on); only.textContent = on ? 'Tout le meuble' : 'Pièces de l’étape'; };
+    only.classList.remove('on'); only.addEventListener('click', () => { on = !on; set(); }); }
   new ResizeObserver(() => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); }).observe(el);
   (function tick() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick); })();
 

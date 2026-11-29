@@ -126,6 +126,13 @@ r.post('/fiche', (req, res) => {
   res.redirect(`/atelier/fiche/${id}`);
 });
 
+// ---------- Le meuble en 3D pour la fiche ----------
+r.get('/fiche/:id/3d.json', loadStep, (req, res) => {
+  const m = require('../fiche3d').forStep(req.step);
+  if (!m) return res.status(404).type('text').send('Pas de modèle 3D pour ce projet : joins un fichier STEP ou Rhino au projet, ou fais l’étude du devis.');
+  res.json({ unit: 'mm', ...m });
+});
+
 // ---------- Étape en cours ----------
 r.get('/fiche/:id', loadStep, (req, res) => {
   const s = req.step;
@@ -136,9 +143,18 @@ r.get('/fiche/:id', loadStep, (req, res) => {
   const who = s.who_id ? q.get('SELECT * FROM people WHERE id = ?', s.who_id) : null;
   const asking = req.query.fini === '1';
   const isImg = plan?.file && isImage(plan.file);
+  const reps = require('../fiche3d').repsOf(s.piece).set;
+  const many = reps.size > 3;
+  const has3d = !!require('../fiche3d').forStep(s);
   const body = h`<div class="mut">${s.pname}${plan ? ` · plan ${plan.version}` : ''}${who ? ` · ${who.role === 'patron' ? 'toi' : who.name}` : ''}</div>
-<h1>${s.piece ? h`${s.piece} <span class="mut" style="font-weight:500">· ${s.title}</span>` : s.title}</h1>
+<h1>${many || !s.piece ? s.title : h`${s.piece} <span class="mut" style="font-weight:500">· ${s.title}</span>`}</h1>
+${many ? h`<div class="ip-reps"><span class="mut">${reps.size} pièces :</span> ${[...reps].map((r0) => h`<span class="chip">${r0}</span>`)}</div>` : ''}
 <div class="ip-grid mt12"><section class="stack12">
+${has3d ? h`<script type="importmap">${raw(require('../html').INLINE.importmap3d)}</script>
+<div class="v3d ip-3d" data-model="/atelier/fiche/${s.id}/3d.json"><div class="v3d-msg mut">Chargement du meuble en 3D…</div>
+<div class="v3d-bar"><button type="button" class="chip" data-view="iso">3D</button><button type="button" class="chip" data-view="face">Face</button><button type="button" class="chip" data-view="dessus">Dessus</button><button type="button" class="chip" data-view="cote">Côté</button><button type="button" class="chip on" data-only>Pièces de l’étape</button><span class="v3d-info"></span></div></div>
+<p class="mut t12">Un doigt pour tourner, deux pour zoomer. Touche une pièce pour voir ses cotes.</p>
+<script type="module" src="/static/viewer3d.js"></script>` : ''}
 ${plan?.file ? (isImg ? h`<a class="ip-card ip-plan" href="${fileUrl(plan.file)}" target="_blank"><img src="${fileUrl(plan.file)}" alt="Plan ${plan.version}"><span class="mut">Plan ${plan.version}${plan.descr ? ` · ${plan.descr}` : ''} · toucher pour agrandir</span></a>`
     : h`<a class="ip-card plan-link ip-plan" href="${fileUrl(plan.file)}" target="_blank"><b>Ouvrir le plan ${plan.version}</b><span class="mut">${plan.descr || 'PDF du plan validé'}</span></a>`) : h`<div class="ip-card"><b>Pas de plan joint</b><span class="mut">Demande-le au patron avec « Écrire au patron ».</span></div>`}
 ${s.note ? h`<div class="note big"><b>Mot du patron :</b> ${s.note}</div>` : ''}
